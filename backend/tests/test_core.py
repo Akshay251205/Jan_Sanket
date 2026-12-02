@@ -1,4 +1,4 @@
-from backend.app.nlp.preprocessing import analyse, language_of
+from backend.app.nlp.preprocessing import analyse, language_of, normalize_for_matching
 from backend.app.nlp.civic import predict
 from backend.app.services.research import attention_demo, word2vec_demo
 from backend.app.nlp.sentiment import (
@@ -24,6 +24,18 @@ def test_hindi_preprocessing():
     result = analyse("हमारे इलाके में पानी नहीं आ रहा है")
     assert result["script"] == "Devanagari"
     assert "पानी" in result["tokens"]
+
+def test_hinglish_matching_normalization_preserves_original_and_negation():
+    text = "  Paani nhi aa rha hai!  "
+    result = analyse(text)
+    assert result["original"] == text
+    assert result["matching_normalised"] == "pani nahi aa raha hai"
+    assert "nahi" in result["matching_normalised"]
+    assert normalize_for_matching("WATER\u00a0supply") == "water supply"
+
+def test_informal_hinglish_spellings_reach_existing_category():
+    result = predict("Paani nhi aa rha hai")
+    assert result["category"] == "Water Supply"
 
 def test_hinglish_detection_and_category():
     result = predict("Hamare area mein pichle 5 din se pani nahi aa raha hai")
@@ -105,6 +117,58 @@ def test_hindi_no_action_concern_returns_its_exact_evidence():
     result = predict("कई बार शिकायत की लेकिन अब तक कोई कार्रवाई नहीं हुई।")
     assert result["current_unresolved_concern"] == "No action or response is reported."
     assert result["current_concern_evidence"] == "अब तक कोई कार्रवाई नहीं हुई"
+
+def test_duration_and_frequency_extraction_keep_original_evidence():
+    since = predict("Water has not arrived since yesterday.")
+    assert since["reported_duration"] == "since yesterday"
+    assert since["reported_duration_evidence"] == "since yesterday"
+
+    weekly = predict("Garbage is left outside every morning, twice a week.")
+    assert weekly["reported_frequency"] == "every morning"
+    assert weekly["reported_frequency_evidence"] == "every morning"
+
+    weekday = predict("Streetlights are broken from last Monday.")
+    assert weekday["reported_duration"] == "since last Monday"
+    assert weekday["reported_duration_evidence"] == "from last Monday"
+    assert weekday["category"] == "Electricity"
+    assert weekday["current_unresolved_concern"] == "Electricity is unavailable."
+
+def test_future_and_historical_service_statements_are_not_current_concerns():
+    future = predict("Water supply will not be available tomorrow.")
+    historical = predict("Water supply was not available last year.")
+    resolved = predict("The garbage issue was resolved yesterday.")
+    recurring = predict("The garbage problem has returned again.")
+    assert future["current_unresolved_concern"] is None
+    assert historical["current_unresolved_concern"] is None
+    assert resolved["current_unresolved_concern"] is None
+    assert recurring["current_unresolved_concern"] == "The sanitation concern has recurred."
+    assert recurring["current_concern_evidence"] == "again"
+
+def test_drainage_is_not_misclassified_as_clean_water_supply():
+    result = predict("Naali block hone ke karan road par paani jama hai.")
+    assert result["category"] == "Sanitation"
+    assert result["current_unresolved_concern"] == "Sanitation is unavailable."
+    assert result["current_concern_evidence"] == "Naali block"
+
+def test_hinglish_category_aliases_cover_garbage_roads_and_resolved_water():
+    assert predict("Hamare area mein kachra jama ho raha hai.")["category"] == "Sanitation"
+    assert predict("Sadak par bade potholes hain.")["category"] == "Roads/Transport"
+    resolved = predict("Pehle paani nahi aata tha, ab regular aa raha hai.")
+    assert resolved["category"] == "Water Supply"
+    assert resolved["current_unresolved_concern"] is None
+
+def test_historical_issue_resolved_and_recurrence_are_distinguished():
+    fixed = predict("Pehle paani nahi aata tha, ab regular aa raha hai.")
+    recurring = predict("Problem solve ho gayi thi lekin phir se shuru ho gayi.")
+    assert fixed["current_unresolved_concern"] is None
+    assert recurring["current_unresolved_concern"] == "The civic service concern has recurred."
+    assert recurring["current_concern_evidence"] == "phir se shuru ho"
+
+def test_electricity_outage_does_not_match_water_supply_phrase():
+    result = predict("हमारे इलाके में बिजली की आपूर्ति बंद है।")
+    assert result["category"] == "Electricity"
+    assert result["current_unresolved_concern"] == "Electricity is unavailable."
+    assert "बिजली" in result["current_concern_evidence"]
 
 def test_multilingual_adapters_are_honest_when_artifacts_are_not_installed():
     identity = identify("தமிழில் தண்ணீர் வசதி இல்லை")

@@ -2,14 +2,14 @@
 
 ## 1. What is CivicPulse?
 
-CivicPulse is a **local-first multilingual civic complaint intelligence and NLP research platform**. It is designed as a university project and runnable MVP for handling civic-service complaints written in:
+CivicPulse is a **local-first multilingual civic complaint intelligence and NLP research platform with optional hosted analysis**. It is designed as a university project and runnable MVP for handling civic-service complaints written in:
 
 - English
 - Hindi (Devanagari script)
 - Hinglish / Romanised Hindi
 - mixed Hindi-English text
 
-The project gives citizens a simple way to submit and track civic complaints, while giving administrators a controlled review workflow. It also provides a research workspace for demonstrating core Natural Language Processing (NLP) techniques on local datasets without requiring large cloud models or internet downloads.
+The project gives citizens a way to submit and track civic complaints, while giving administrators a controlled review workflow. It includes local NLP fallbacks and a research workspace; when configured, complaint analysis can also call a hosted OpenAI model.
 
 The application is intentionally cautious: its NLP results are **advisory suggestions**, not official decisions. A human administrator must verify a complaint's category, urgency, routing and resolution.
 
@@ -67,7 +67,7 @@ Students and researchers need a safe environment to explore multilingual text pr
 1. A citizen registers or logs in.
 2. The citizen writes a complaint description and may add a location.
 3. Before or during submission, CivicPulse can analyse the text.
-4. The NLP service identifies the likely language/script, tokenises the text and proposes a category, sentiment, summary and next step.
+4. The NLP service identifies the likely language/script, tokenises the text and proposes a category, sentiment, summary and next step. Hosted analysis is used when configured; otherwise local fallbacks are returned.
 5. The citizen submits the report.
 6. The system saves the original description, the initial NLP suggestions and an initial `Submitted` status.
 7. The citizen can view only their own submitted complaints and their current status.
@@ -89,7 +89,7 @@ Students and researchers need a safe environment to explore multilingual text pr
 3. Relevant stop words are removed for the detected language where appropriate.
 4. Term frequencies and local TF-IDF features are calculated.
 5. A transparent keyword baseline scores the complaint against six civic categories.
-6. Cached local TF-IDF + Logistic Regression models estimate Hindi and Hinglish sentiment; phrase rules extract supported duration and current-concern evidence. English sentiment remains a lexical baseline.
+6. When configured, hosted OpenAI inference estimates multilingual sentiment, duration, current concern and supporting evidence. The local fallback uses cached Hindi/Hinglish TF-IDF + Logistic Regression sentiment models, explicit civic-phrase overrides and phrase rules for duration/current concern; English sentiment remains a lexical baseline.
 7. An extractive summariser selects an existing sentence from the complaint; it does not invent facts or translate the text.
 8. The application returns warnings, method details and a recommendation for human review.
 
@@ -102,7 +102,7 @@ Students and researchers need a safe environment to explore multilingual text pr
 
 ### E. Research-lab flow
 
-1. A user opens the Research Lab in the frontend.
+1. An administrator opens the Research Lab in the frontend.
 2. The user can inspect preprocessing or generate an extractive summary for text.
 3. The user can train a small local CBOW or Skip-gram negative-sampling embedding demonstration on the supplied civic corpus.
 4. The user can inspect a deterministic scaled dot-product attention demonstration.
@@ -117,7 +117,7 @@ Students and researchers need a safe environment to explore multilingual text pr
 - Unicode-aware tokenisation and language-aware stop-word handling.
 - Term-frequency and TF-IDF inspection.
 - Transparent keyword-based category suggestions.
-- Hindi/Hinglish local sentiment models trained from the supplied general-domain splits, with clear evidence-based phrase overrides for common civic statements.
+- Optional hosted multilingual analysis, with a disclosed local fallback using Hindi/Hinglish sentiment models and civic phrase rules.
 - Phrase-based extraction of common Hindi, Hinglish and English duration forms, current service concerns, and previous-action references.
 - Extractive summary that preserves original wording.
 - Suggested next step for the likely civic service.
@@ -130,6 +130,7 @@ Students and researchers need a safe environment to explore multilingual text pr
 - Complaint submission with optional location.
 - Personal complaint history.
 - Personal dashboard with counts by status, category, language and sentiment.
+- Evidence image uploads with byte limits and MIME/signature checks.
 
 ### Administrator-facing features
 
@@ -140,6 +141,7 @@ Students and researchers need a safe environment to explore multilingual text pr
 - Administrator corrections retained apart from the original prediction.
 - Status-history records.
 - Administrator-to-citizen response records.
+- Coordinate-rounded complaint map, aggregate heatmap and CSV export.
 - Protected endpoint for generating the research baseline evaluation.
 
 ### Research and dataset features
@@ -185,7 +187,7 @@ Local datasets + generated experiment results
 
 ### Frontend
 
-The frontend is a React/Vite single-page interface. It includes views for authentication, dashboard, complaint submission, complaint intelligence, personal/admin records, Research Lab and Dataset Explorer.
+The frontend is a React/Vite single-page interface. It includes views for authentication, dashboard, complaint submission, complaint intelligence, personal/admin records, Research Lab, Dataset Explorer and administrator geography views.
 
 ### Backend
 
@@ -237,23 +239,36 @@ Important safeguards:
 
 ### Implemented, runnable methods
 
-- Rule-based civic category suggestion.
-- Rule-based sentiment estimate.
+- Six-category keyword-based civic routing with human-review abstention.
+- In-memory TF-IDF + Logistic Regression Hindi/Hinglish sentiment fallback
+  and English lexical fallback.
+- Grouped five-fold civic category comparisons and validation-only Hindi /
+  Hinglish sentiment comparisons; comparison models are not used in runtime.
 - Local preprocessing, bag-of-words-style term frequencies and TF-IDF.
 - Small NumPy CBOW / Skip-gram embedding demonstration.
 - Deterministic attention demonstration.
 - Extractive frequency-based summarisation.
-- TF-IDF + Logistic Regression civic-category baseline evaluator.
+- Reversible matching normalization and phrase-based duration/current-concern
+  extraction with source evidence.
 
-### Baseline result currently stored
+### Current comparison results
 
-The saved evaluation used a documented stratified 75/25 split of the 120-record civic dataset with random seed 42. Its recorded metrics are:
+The exploratory civic comparison uses grouped five-fold out-of-fold
+predictions on the 120-row corpus. Character TF-IDF + Logistic Regression
+scored **0.3667 accuracy / 0.3534 macro F1**; combined TF-IDF + LinearSVC
+scored **0.3667 / 0.3535**. The current keyword rules scored **0.4333
+accuracy / 0.5779 macro F1** at **0.4417 coverage** and **0.9811 selective
+accuracy**.
 
-- Accuracy: **0.3333**
-- Macro F1: **0.3088**
-- Weighted F1: **0.3088**
+Validation-only general-domain sentiment comparisons scored **0.7266 accuracy
+/ 0.7027 macro F1** for Hindi character TF-IDF + Logistic Regression, and
+**0.8085 / 0.8001** for Hinglish combined TF-IDF + LinearSVC. The fixed Hindi
+test split was not used for comparison; no candidate was deployed.
 
-These figures show why the result must be treated only as a small-data academic baseline. They are not evidence that the system is ready to make operational routing decisions automatically.
+All comparisons are exploratory, limited by small/unverified source data, and
+do not establish real-world civic or citizen-sentiment performance. See the
+[NLP evaluation report](./NLP_EVALUATION_REPORT.md) for methods and
+limitations.
 
 ### Not implemented or not claimed as complete
 
@@ -263,7 +278,7 @@ These figures show why the result must be treated only as a small-data academic 
 - Pretrained transformer or LLM adapters.
 - A validated civic urgency model.
 - A validated English/Hinglish civic-sentiment model.
-- Production deployment features such as uploads, maps and user administration.
+- Fine-tuned hosted model weights or a public-deployment security configuration.
 
 ## 12. Key benefits of this approach
 
@@ -271,7 +286,7 @@ These figures show why the result must be treated only as a small-data academic 
 - **Faster first review:** administrators receive structured, readable hints without surrendering decision-making control.
 - **Transparency:** the system shows its method, confidence limitations and warnings instead of presenting opaque output as fact.
 - **Accountability:** original reports, predictions, corrections and status changes are separated and recorded.
-- **Privacy-conscious local operation:** the core MVP can run locally without sending complaint text to a third-party model service.
+- **Privacy-conscious local operation:** the local fallback can run without sending complaint text to a third-party service; optional hosted analysis does send complaint text to OpenAI.
 - **Low hardware requirement:** demonstrations are designed to run on a normal CPU-only computer.
 - **Educational value:** the project links real civic workflow concepts to practical NLP exercises.
 - **Responsible research practice:** dataset limits, split rules and provenance gaps are documented rather than hidden.
@@ -295,6 +310,8 @@ It is especially useful when the goal is to learn from real workflow patterns wh
 - Hindi and Hinglish sentiment have general-domain held-out measurements only; neither has civic-complaint ground truth.
 - Urgency is deliberately marked as requiring human review; it is not a validated prediction.
 - The category suggestion uses transparent keywords, not a trained production classifier.
+- The hosted analysis path has not been live-tested in this audit; public `/nlp/analyse` has no application-level rate limit and can incur API cost.
+- Development credential defaults must be replaced before deployment. Upload signatures are checked but images are not fully decoded or content-scanned.
 - Similarity matching is lexical overlap, not semantic duplicate detection.
 - The summariser extracts existing text and cannot verify facts or fill missing details.
 - The civic dataset is very small and has unconfirmed provenance.

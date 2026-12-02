@@ -18,10 +18,9 @@ from backend.app.services.hosted_analysis import HostedAnalysisError, analyze_co
 from backend.app.services.translation import translate
 from datetime import datetime
 from pathlib import Path
-from collections import Counter, defaultdict
+from collections import Counter
 import csv
 import io
-import mimetypes
 import os
 import uuid
 
@@ -48,6 +47,21 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 
 def health_payload():
     return {"status": "ok", "service": "CivicPulse", "mode": "local-first"}
+
+def image_signature_matches(media_type: str, payload: bytes) -> bool:
+    if media_type == "image/jpeg":
+        return payload.startswith(b"\xff\xd8\xff")
+    if media_type == "image/png":
+        return payload.startswith(b"\x89PNG\r\n\x1a\n")
+    if media_type == "image/webp":
+        return len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WEBP"
+    return False
+
+def _csv_cell(value: object) -> str:
+    text = "" if value is None else str(value)
+    if text.lstrip().lstrip("\ufeff")[:1] in {"=", "+", "-", "@"}:
+        return "'" + text
+    return text
 
 @app.get("/", tags=["system"])
 def root():
@@ -312,6 +326,8 @@ async def upload_attachment(complaint_id: int, file: UploadFile = File(...), db:
     payload = await file.read(UPLOAD_MAX_BYTES + 1)
     if not payload or len(payload) > UPLOAD_MAX_BYTES:
         raise HTTPException(413, f"Image must be between 1 byte and {UPLOAD_MAX_BYTES} bytes")
+    if not image_signature_matches(file.content_type, payload):
+        raise HTTPException(415, "Image content does not match the declared media type")
     extension = {"image/jpeg":".jpg", "image/png":".png", "image/webp":".webp"}[file.content_type]
     UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
     stored = f"{uuid.uuid4().hex}{extension}"
@@ -387,7 +403,8 @@ def export_complaints(category: str | None = None, status: str | None = None, lo
     rows = filtered_complaints(db, category, status, locality).all()
     buffer = io.StringIO(); writer = csv.writer(buffer)
     writer.writerow(["reference","title","category","status","locality","department","priority","created_at","resolved_at"])
-    for row in rows: writer.writerow([row.reference,row.title,row.category,row.status,row.locality,row.department,row.priority,row.created_at.isoformat(),row.resolved_at.isoformat() if row.resolved_at else ""])
+    for row in rows:
+        writer.writerow([_csv_cell(value) for value in (row.reference,row.title,row.category,row.status,row.locality,row.department,row.priority,row.created_at.isoformat(),row.resolved_at.isoformat() if row.resolved_at else "")])
     return StreamingResponse(iter([buffer.getvalue()]), media_type="text/csv", headers={"Content-Disposition":"attachment; filename=civicpulse-complaints.csv"})
 
 @app.get("/admin/assistant")

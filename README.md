@@ -81,3 +81,14 @@ See [docs/IMPLEMENTATION_CHECKLIST.md](docs/IMPLEMENTATION_CHECKLIST.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the phased plan. Also consult
 [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) before presenting the
 research outputs as results.
+
+The latest audit deliverables are the
+[comprehensive test report](docs/COMPREHENSIVE_TEST_REPORT.md),
+[NLP evaluation report](docs/NLP_EVALUATION_REPORT.md),
+[bug-fix report](docs/BUG_FIX_REPORT.md), and
+[updated limitations report](docs/UPDATED_KNOWN_LIMITATIONS.md). The detailed
+NLP follow-up reports cover the
+[improvements](docs/NLP_IMPROVEMENT_REPORT.md),
+[model comparison](docs/NLP_MODEL_COMPARISON.md),
+[error analysis](docs/NLP_ERROR_ANALYSIS.md), and
+[dataset audit](docs/NLP_DATASET_AUDIT.md).

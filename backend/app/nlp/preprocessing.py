@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from collections import Counter
 from sklearn.feature_extraction.text import TfidfVectorizer
 
@@ -19,6 +20,25 @@ ROMAN_HINDI = {
     "bijli", "koi", "dikkat", "sudhar", "hafta", "hafte", "hafton",
     "mahina", "mahine", "ghante", "saptah", "aata", "aati",
 }
+
+_ROMAN_HINDI_ALIASES = {
+    "paani": "pani",
+    "panee": "pani",
+    "nhi": "nahi",
+    "nahin": "nahi",
+    "nahee": "nahi",
+    "nahiin": "nahi",
+    "rha": "raha",
+    "rhaa": "raha",
+    "rhi": "rahi",
+    "rhii": "rahi",
+}
+
+def normalize_for_matching(text: str) -> str:
+    """Create a reversible-use matching view; never replace the source text."""
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    tokens = tokenize(normalized)
+    return " ".join(_ROMAN_HINDI_ALIASES.get(token, token) for token in tokens)
 
 def language_of(text: str) -> tuple[str, str]:
     script = script_of(text)
@@ -41,4 +61,4 @@ def analyse(text: str) -> dict:
     vectorizer = TfidfVectorizer(ngram_range=(1, 3), token_pattern=r"(?u)\b\w+\b")
     matrix = vectorizer.fit_transform([" ".join(kept) or "empty"])
     scores = dict(zip(vectorizer.get_feature_names_out().tolist(), matrix.toarray()[0].round(4).tolist()))
-    return {"original": text, "language": language, "script": script, "normalised": " ".join(tokens), "tokens": tokens, "removed_stop_words": removed, "processed_tokens": kept, "term_frequencies": dict(terms), "vocabulary_size": len(terms), "tfidf": scores, "method": "language-aware local tokenisation and TF-IDF", "human_review_required": True}
+    return {"original": text, "language": language, "script": script, "normalised": " ".join(tokens), "matching_normalised": normalize_for_matching(text), "tokens": tokens, "removed_stop_words": removed, "processed_tokens": kept, "term_frequencies": dict(terms), "vocabulary_size": len(terms), "tfidf": scores, "method": "language-aware local tokenisation and TF-IDF", "human_review_required": True}

@@ -18,24 +18,24 @@ and category-example files. JSON and CoNLL NER are alternate representations,
 not extra training rows. The civic metadata refers to audio paths that are not
 included. Dataset provenance and licence remain unverified.
 
-## Implemented model choice
+## Runtime models and comparison results
 
-Hindi uses an in-memory character 2–5 gram TF-IDF + balanced Logistic Regression
-model trained only on the supplied 4,182-row Hindi training split. On the fixed
-523-row validation split, accuracy is **0.7266** and macro F1 is **0.7018**;
-the previous Hindi configuration measured **0.7170** accuracy and **0.6847**
-macro F1 on that same validation split. The held-out Hindi test split remains
-training-free; the updated model measured **0.7361** accuracy and **0.6977**
-macro F1 there.
-
+Runtime Hindi uses an in-memory character 2–5 gram TF-IDF + balanced Logistic
+Regression model trained from the supplied 4,182-row training split.
 Hinglish uses character and word TF-IDF features with balanced Logistic
 Regression. Case-insensitive whitespace duplicates are removed before a
-deterministic stratified 80/20 validation split (random_state=42): 2,172
-training rows and 543 validation rows. The validation result is accuracy
-**0.7551** and macro F1 **0.7436**; this split was used for feature selection
-and is not an independent test. Both sentiment corpora are general-domain, not
-civic-complaint ground truth, so these metrics are not a claim of civic-language
-reliability.
+deterministic stratified 80/20 partition (random_state=42): 2,172 training
+rows and 543 validation rows.
+
+The current validation-only comparison removed four duplicate Hindi training
+rows and excluded two training rows that overlapped the 523-row validation
+set. Hindi character TF-IDF + Logistic Regression scored **0.7266 accuracy /
+0.7027 macro F1**; the fixed Hindi test split was not read for this comparison.
+Hinglish comparisons scored **0.7551 / 0.7436** for combined TF-IDF +
+Logistic Regression and **0.8085 / 0.8001** for combined TF-IDF + LinearSVC.
+The higher-scoring comparison candidate is not deployed or selected from this
+small validation set. Both corpora are general-domain, not civic-complaint
+ground truth, so these results do not establish citizen-report performance.
 
 Duration and current-concern extraction remain transparent phrase rules with
 verbatim evidence, not trained models: the supplied datasets have no labels for
@@ -62,8 +62,10 @@ the current files provide only development and held-out test pairs.
 Implemented: FastAPI/SQLite complaint workflow, citizen/admin permissions,
 status history, responses, React UI, dataset inventory, local preprocessing,
 Hindi/Hinglish trained sentiment, civic category baseline, phrase-based
-duration/concern extraction, summary, similarity, and research demonstrations.
+duration/concern extraction, summary, similarity, map and photo upload
+workflows, and research demonstrations.
 
 Missing by design: trained civic urgency; evaluated English civic sentiment;
-NER inference; translation; semantic retrieval; uploads/maps; and
-production deployment hardening. These are not presented as supported.
+NER inference; production translation inference; and general semantic
+retrieval. The keyword confidence is not calibrated, urgency remains for
+human review, and production deployment hardening remains incomplete.
