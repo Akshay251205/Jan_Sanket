@@ -1,0 +1,14 @@
+.git
+.venv
+venv
+__pycache__
+**/__pycache__
+.pytest_cache
+frontend/node_modules
+frontend/dist
+uploads
+*.db
+.env
+.env.*
+datasets/raw/source_originals
+ml_models/hindi-en

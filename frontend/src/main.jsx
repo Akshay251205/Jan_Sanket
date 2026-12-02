@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import './styles.css';
 import './map.css';
 
-const API='http://127.0.0.1:8000';
+const API=import.meta.env.VITE_API_URL||(import.meta.env.PROD?'':'http://127.0.0.1:8000');
 const example='Hamare area mein pichle 5 din se pani nahi aa raha hai. Authorities ko kai baar complain kiya but koi action nahi hua.';
 const CATEGORY_COLORS={'Water Supply':'#1677c8','Electricity':'#e59a16','Healthcare':'#c1426d','Sanitation':'#6a8f2a','Roads/Transport':'#8b5a2b','Ration/Aadhaar':'#744bb7','Needs human review':'#61757a'};
 const markerColor=category=>CATEGORY_COLORS[category]||'#087c78';

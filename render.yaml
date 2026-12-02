@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: civicpulse
+    runtime: docker
+    plan: 0.5c-512mb
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    disk:
+      name: civicpulse-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:////var/data/civicpulse.db
+      - key: CIVICPULSE_UPLOAD_DIR
+        value: /var/data/uploads
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_ACCESS_KEY
+        generateValue: true
+      - key: OPENAI_API_KEY
+        sync: false

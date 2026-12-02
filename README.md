@@ -42,6 +42,25 @@ created. For an intentional local demo administrator, set
 `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD`, then run
 `python scripts/create_demo_admin.py`.
 
+## Deploy on Render
+
+The root `render.yaml` deploys the React frontend and FastAPI API together as
+one Docker web service. It stores the SQLite database and uploaded complaint
+photos on a 1 GB persistent disk, so this configuration requires a paid Render
+instance; Render's free web services do not support persistent disks.
+
+1. Push the repository to GitHub.
+2. In Render, choose **New → Blueprint**, connect the repository, and apply the
+   `render.yaml` configuration.
+3. Set `OPENAI_API_KEY` in the service environment if hosted multilingual
+   analysis is wanted. It is optional; local analysis remains available without
+   it. Render generates `SECRET_KEY` and `ADMIN_ACCESS_KEY` for the deployment.
+4. Open the service URL and check `/api/health`.
+
+The generated administrator access key is available in the Render service's
+environment settings and is needed for administrator login. Keep it private.
+The local demo administrator settings are not used in this deployment.
+
 The complaint analysis uses OpenAI hosted inference for multilingual sentiment,
 reported duration, current concern, and evidence quotes when configured.
 `OPENAI_MODEL` defaults to `gpt-6-luna`. This calls a pretrained model; it does

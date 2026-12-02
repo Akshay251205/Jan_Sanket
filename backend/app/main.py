@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import case
 from sqlalchemy.orm import Session, selectinload
 from backend.app.core.config import ADMIN_ACCESS_KEY, OPENAI_MODEL
@@ -44,6 +45,9 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="CivicPulse API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if FRONTEND_DIST.is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="frontend-assets")
 
 def health_payload():
     return {"status": "ok", "service": "CivicPulse", "mode": "local-first"}
@@ -65,6 +69,9 @@ def _csv_cell(value: object) -> str:
 
 @app.get("/", tags=["system"])
 def root():
+    index = FRONTEND_DIST / "index.html"
+    if index.is_file():
+        return FileResponse(index)
     return {"message": "CivicPulse API is running.", "docs": "/docs", "health": "/api/health"}
 
 @app.get("/health", tags=["system"])
