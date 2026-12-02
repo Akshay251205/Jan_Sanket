@@ -37,7 +37,6 @@ class TokenResponse(BaseModel):
 
 class ComplaintCreate(BaseModel):
     description: str = Field(min_length=10, max_length=5000)
-    title: str | None = Field(default=None, max_length=180)
     location: str | None = Field(default=None, max_length=255)
     locality: str | None = Field(default=None, max_length=120)
     landmark: str | None = Field(default=None, max_length=255)

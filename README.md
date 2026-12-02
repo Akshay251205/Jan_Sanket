@@ -41,6 +41,10 @@ created. For an intentional local demo administrator, set
 `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD`, then run
 `python scripts/create_demo_admin.py`.
 
+Access tokens expire after 8 hours by default (`ACCESS_TOKEN_MINUTES` can
+configure the lifetime). If the API rejects a token, the app clears the stale
+session and returns to sign-in with a session-expired notice.
+
 `requirements.txt` is the lightweight, working core. The optional
 `requirements-ml-optional.txt` is reserved for future CPU neural experiments;
 the current runnable demonstration deliberately does not require a large model
