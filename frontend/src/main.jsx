@@ -13,8 +13,68 @@ async function call(path, options={}, token='') { const response=await fetch(API
 function Card({title,children,className=''}) { return <section className={`card ${className}`}><h2>{title}</h2>{children}</section> }
 function Badge({children,tone=''}){return <span className={`badge ${tone}`}>{children}</span>}
 function Field({label,value}){return <div className="field"><span>{label}</span><strong>{Array.isArray(value)?value.join(', '):value||'Not mentioned'}</strong></div>}
-function AnalysisReport({result}){const [technical,setTechnical]=useState(false),[raw,setRaw]=useState(false);const info=result.extracted_information;return <div className="report"><section className="finding"><p className="eyebrow">COMPLAINT INTELLIGENCE REPORT</p><h1>{result.main_finding}</h1><p>Model-generated guidance based only on the submitted text. An administrator must verify it.</p><div className="badges"><Badge>{result.category}</Badge><Badge tone={result.sentiment==='Negative'?'negative':''}>{result.sentiment} sentiment</Badge><Badge tone="soft">{result.detected_language}</Badge></div></section><div className="metric-grid"><Field label="Reported duration" value={result.reported_duration}/><Field label="Prediction confidence" value={result.category_confidence==null?'Needs human review':`${Math.round(result.category_confidence*100)}% (baseline score)`}/><Field label="Current concern" value={result.current_unresolved_concern}/></div><div className="report-grid"><Card title="Important information"><Field label="Issue" value={info.issue}/><Field label="Affected service" value={info.affected_service}/><Field label="Previous complaint/action" value={info.previous_action}/><Field label="Named locations or organisations" value={info.named_locations_or_organisations}/></Card><Card title="Summary"><p className="summary">{result.summary}</p><small>{result.summary_method}. The original wording is preserved; no translation has been generated.</small></Card></div><Card title="Sentiment evidence"><p>{result.sentiment_explanation}</p><small>{result.sentiment_method}</small></Card><Card title="Recommended next step" className="recommendation"><p>{result.recommended_next_step}</p><small>This is a recommendation, not a completed action or official decision.</small></Card><Card title="Similar complaints"><p className="muted">Potentially related reports from the existing database. They are not automatically treated as duplicates.</p>{result.similar_complaints?.length?<div className="similar-list">{result.similar_complaints.map(x=><article key={x.reference}><b>{x.reference}</b><span>{x.category} · {x.status} · {Math.round(x.similarity_score*100)}% lexical similarity</span><p>{x.short_description}</p></article>)}</div>:<div className="empty">No sufficiently similar complaints were found in the database.</div>}</Card><Card title="Important limitations"><ul>{result.warnings.map((x,i)=><li key={i}>{x}</li>)}</ul></Card><details open={technical} onToggle={e=>setTechnical(e.currentTarget.open)}><summary>Technical details</summary><div className="technical"><Field label="Model" value={`${result.model_metadata.name} · ${result.model_metadata.version}`}/><Field label="Processing time" value={`${result.technical_details.processing_time_ms} ms`}/><Field label="Normalised text" value={result.technical_details.normalised}/><Field label="Tokens" value={result.technical_details.tokens.join(', ')}/><Field label="Removed stop words" value={result.technical_details.removed_stop_words.join(', ')||'None'}/><Field label="Processed terms" value={result.technical_details.processed_tokens.join(', ')}/></div></details><details open={raw} onToggle={e=>setRaw(e.currentTarget.open)}><summary>View raw response</summary><pre>{JSON.stringify(result,null,2)}</pre></details></div>}
-function Intelligence({text,setText,token,onSubmit}){const [result,setResult]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState('');const analyse=async()=>{setLoading(true);setError('');try{setResult(await call('/nlp/analyse',{method:'POST',body:JSON.stringify({description:text})},token))}catch(e){setError(e.message)}finally{setLoading(false)}};return <main><div className="page-intro"><p className="eyebrow">INTELLIGENCE WORKSPACE</p><h1>Understand a complaint, clearly.</h1><p>Start with a plain-language report. Technical processing remains available when you need it.</p></div><Card title="Analyse a complaint" className="composer"><label>Complaint description<textarea value={text} onChange={e=>setText(e.target.value)} minLength="10"/></label><div className="actions"><button onClick={analyse} disabled={loading}>{loading?'Analysing…':'Analyse complaint'}</button><button className="soft" onClick={()=>setText(example)}>Use sample</button>{token&&<button className="ghost" onClick={onSubmit}>Submit as a complaint</button>}</div>{error&&<p className="error">{error}</p>}</Card>{result&&<AnalysisReport result={result}/>}</main>}
+function AnalysisReport({result}){
+  const [technical,setTechnical]=useState(false),[raw,setRaw]=useState(false);
+  const info=result.extracted_information;
+  return <div className="report">
+    <section className="finding">
+      <p className="eyebrow">COMPLAINT INTELLIGENCE REPORT</p>
+      <h1>{result.main_finding}</h1>
+      <p>Model-generated guidance based only on the submitted text. An administrator must verify it.</p>
+      {result.analysis_provider==='openai'&&<p className="notice">This analysis sent the complaint text to OpenAI.</p>}
+      <div className="badges"><Badge>{result.category}</Badge><Badge tone={result.sentiment==='Negative'?'negative':''}>{result.sentiment} sentiment</Badge><Badge tone="soft">{result.detected_language}</Badge></div>
+    </section>
+    <div className="metric-grid">
+      <Field label="Reported duration" value={result.reported_duration}/>
+      <Field label="Duration evidence" value={result.reported_duration_evidence}/>
+      <Field label="Prediction confidence" value={result.category_confidence==null?'Needs human review':`${Math.round(result.category_confidence*100)}% (baseline score)`}/>
+      <Field label="Current concern" value={result.current_unresolved_concern}/>
+      <Field label="Concern evidence" value={result.current_concern_evidence}/>
+    </div>
+    <div className="report-grid">
+      <Card title="Important information">
+        <Field label="Issue" value={info.issue}/>
+        <Field label="Affected service" value={info.affected_service}/>
+        <Field label="Previous complaint/action" value={info.previous_action}/>
+        <Field label="Named locations or organisations" value={info.named_locations_or_organisations}/>
+      </Card>
+      <Card title="Summary">
+        <p className="summary">{result.summary}</p>
+        <small>{result.summary_method}. The original wording is preserved; no translation has been generated.</small>
+      </Card>
+    </div>
+    <Card title="Sentiment evidence">
+      <p>{result.sentiment_explanation}</p>
+      <p><b>Text evidence:</b> {result.sentiment_evidence||'No clear evidence identified.'}</p>
+      <small>{result.sentiment_method}</small>
+    </Card>
+    <Card title="Recommended next step" className="recommendation">
+      <p>{result.recommended_next_step}</p>
+      <small>This is a recommendation, not a completed action or official decision.</small>
+    </Card>
+    <Card title="Similar complaints">
+      <p className="muted">Potentially related reports from the existing database. They are not automatically treated as duplicates.</p>
+      {result.similar_complaints?.length?<div className="similar-list">{result.similar_complaints.map(x=><article key={x.reference}><b>{x.reference}</b><span>{x.category} · {x.status} · {Math.round(x.similarity_score*100)}% lexical similarity</span><p>{x.short_description}</p></article>)}</div>:<div className="empty">No sufficiently similar complaints were found in the database.</div>}
+    </Card>
+    <Card title="Important limitations"><ul>{result.warnings.map((x,i)=><li key={i}>{x}</li>)}</ul></Card>
+    <details open={technical} onToggle={e=>setTechnical(e.currentTarget.open)}>
+      <summary>Technical details</summary>
+      <div className="technical">
+        <Field label="Model" value={`${result.model_metadata.name} · ${result.model_metadata.version}`}/>
+        <Field label="Processing time" value={`${result.technical_details.processing_time_ms} ms`}/>
+        <Field label="Normalised text" value={result.technical_details.normalised}/>
+        <Field label="Tokens" value={result.technical_details.tokens.join(', ')}/>
+        <Field label="Removed stop words" value={result.technical_details.removed_stop_words.join(', ')||'None'}/>
+        <Field label="Processed terms" value={result.technical_details.processed_tokens.join(', ')}/>
+      </div>
+    </details>
+    <details open={raw} onToggle={e=>setRaw(e.currentTarget.open)}>
+      <summary>View raw response</summary>
+      <pre>{JSON.stringify(result,null,2)}</pre>
+    </details>
+  </div>
+}
+function Intelligence({text,setText,token,onSubmit}){const [result,setResult]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState('');const analyse=async()=>{setLoading(true);setError('');try{setResult(await call('/nlp/analyse',{method:'POST',body:JSON.stringify({description:text})},token))}catch(e){setError(e.message)}finally{setLoading(false)}};return <main><div className="page-intro"><p className="eyebrow">INTELLIGENCE WORKSPACE</p><h1>Understand a complaint, clearly.</h1><p>When configured, complaint text is sent to OpenAI for multilingual analysis; local rules remain the fallback.</p></div><Card title="Analyse a complaint" className="composer"><label>Complaint description<textarea value={text} onChange={e=>setText(e.target.value)} minLength="10"/></label><div className="actions"><button onClick={analyse} disabled={loading}>{loading?'Analysing…':'Analyse complaint'}</button><button className="soft" onClick={()=>setText(example)}>Use sample</button>{token&&<button className="ghost" onClick={onSubmit}>Submit as a complaint</button>}</div>{error&&<p className="error">{error}</p>}</Card>{result&&<AnalysisReport result={result}/>}</main>}
 function Submit({text,setText,token,onDone}) {
   const [title,setTitle]=useState(''),[titleEdited,setTitleEdited]=useState(false),[titleLoading,setTitleLoading]=useState(false),[location,setLocation]=useState(''),[locality,setLocality]=useState(''),[latitude,setLatitude]=useState(''),[longitude,setLongitude]=useState(''),[files,setFiles]=useState([]),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[locationSearch,setLocationSearch]=useState(''),[searching,setSearching]=useState(false);
   const pickerHolder=React.useRef(null),pickerMap=React.useRef(null),pickerMarker=React.useRef(null);

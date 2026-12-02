@@ -4,7 +4,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import case
 from sqlalchemy.orm import Session, selectinload
-from backend.app.core.config import ADMIN_ACCESS_KEY
+from backend.app.core.config import ADMIN_ACCESS_KEY, OPENAI_MODEL
 from backend.app.core.security import create_access_token, current_user, hash_password, require_admin, verify_password
 from backend.app.database.session import migrate_schema, get_db
 from backend.app.models import Attachment, CitizenResponse, Complaint, Prediction, StatusHistory, User
@@ -12,8 +12,9 @@ from backend.app.nlp.civic import predict
 from backend.app.nlp.preprocessing import analyse, tokenize
 from backend.app.nlp.multilingual import embeddings as multilingual_embeddings, identify, model_status
 from backend.app.schemas.contracts import AdminLoginRequest, ComplaintCreate, ComplaintOut, ComplaintUpdate, LoginRequest, RegisterRequest, ResponseCreate, SummaryRequest, TokenResponse, TranslationRequest
-from backend.app.services.research import attention_demo, dataset_inventory, evaluate_civic_baseline, evaluate_hindi_sentiment, multilingual_quality_dashboard, summarise, word2vec_demo
+from backend.app.services.research import attention_demo, dataset_inventory, evaluate_civic_baseline, evaluate_hindi_sentiment, evaluate_hinglish_sentiment, multilingual_quality_dashboard, summarise, word2vec_demo
 from backend.app.services.summaries import factual_summary
+from backend.app.services.hosted_analysis import HostedAnalysisError, analyze_complaint as analyze_complaint_hosted
 from backend.app.services.translation import translate
 from datetime import datetime
 from pathlib import Path
@@ -157,11 +158,65 @@ def concise_english_title(analysis: dict) -> str:
     duration = analysis.get("reported_duration")
     return f"{subject} — {duration}"[:80] if duration else subject[:80]
 
+def analyze_complaint_text(text: str, db: Session) -> dict:
+    result = predict(text)
+    result["similar_complaints"] = related_complaints(text, db)
+    try:
+        hosted = analyze_complaint_hosted(text)
+    except HostedAnalysisError as error:
+        result["analysis_provider"] = "local_fallback"
+        result["warnings"].append(
+            f"{error} The local fallback uses Hindi/Hinglish sentiment models and phrase rules for duration and current concerns."
+        )
+        return result
+
+    result["analysis_provider"] = "openai"
+    result["detected_language"] = hosted["language"]
+    result["sentiment"] = hosted["sentiment"]
+    result["sentiment_evidence"] = hosted["sentiment_evidence"]
+    result["sentiment_explanation"] = hosted["sentiment_explanation"]
+    result["sentiment_method"] = f"OpenAI hosted multilingual analysis ({OPENAI_MODEL})"
+    result["reported_duration"] = hosted["reported_duration"]
+    result["reported_duration_evidence"] = hosted["reported_duration_evidence"]
+    result["current_unresolved_concern"] = hosted["current_unresolved_concern"]
+    result["current_concern_evidence"] = hosted["current_concern_evidence"]
+    result["previous_action"] = hosted["previous_action"]
+    result["previous_action_evidence"] = hosted["previous_action_evidence"]
+    result["extracted_information"]["reported_duration"] = hosted["reported_duration"] or "Not mentioned"
+    result["extracted_information"]["previous_action"] = hosted["previous_action"] or "Not mentioned"
+    result["extracted_information"]["unresolved_concern"] = (
+        hosted["current_unresolved_concern"] or "Not mentioned"
+    )
+    result["main_finding"] = (
+        f"{result['extracted_information']['issue']} reported"
+        + (f" for {hosted['reported_duration']}" if hosted["reported_duration"] else "")
+        + "."
+    )
+    if hosted["previous_action"] and hosted["current_unresolved_concern"]:
+        result["main_finding"] += " A previous action was reported, but the concern remains unresolved."
+    elif hosted["current_unresolved_concern"]:
+        result["main_finding"] += " The resident reports that the concern remains unresolved."
+    elif hosted["previous_action"]:
+        result["main_finding"] += " A previous action is mentioned."
+    result["model_metadata"] = {
+        "name": f"Local category rules + OpenAI hosted analysis ({OPENAI_MODEL})",
+        "version": "hybrid-1",
+        "confidence_supported": False,
+    }
+    result["technical_details"]["model"] = "Local keyword category baseline + OpenAI hosted extraction"
+    result["technical_details"]["language"] = hosted["language"]
+    result["technical_details"]["model_version"] = OPENAI_MODEL
+    result["warnings"].append(
+        "Hosted outputs are advisory. Evidence quotes are checked against the original complaint, but the interpretation can still be wrong."
+    )
+    result["warnings"].append(
+        "Complaint text is sent to OpenAI. API content may be retained in abuse-monitoring logs for up to 30 days by default; avoid submitting sensitive personal information."
+    )
+    return result
+
 @app.post("/nlp/analyse")
 def nlp_analyse(payload: ComplaintCreate, db: Session = Depends(get_db)):
-    result = predict(payload.description)
-    result["similar_complaints"] = related_complaints(payload.description, db)
-    return result
+    return analyze_complaint_text(payload.description, db)
 
 @app.post("/nlp/preprocess")
 def nlp_preprocess(payload: ComplaintCreate): return analyse(payload.description)
@@ -212,12 +267,15 @@ def evaluate(_: User = Depends(require_admin)): return evaluate_civic_baseline()
 @app.post("/research/evaluate/hindi-sentiment")
 def evaluate_hindi_sentiment_model(_: User = Depends(require_admin)): return evaluate_hindi_sentiment()
 
+@app.post("/research/evaluate/hinglish-sentiment")
+def evaluate_hinglish_sentiment_model(_: User = Depends(require_admin)): return evaluate_hinglish_sentiment()
+
 @app.get("/research/quality-dashboard")
 def quality_dashboard(_: User = Depends(require_admin)): return multilingual_quality_dashboard()
 
 @app.post("/complaints", response_model=ComplaintOut, status_code=201)
 def create_complaint(request: ComplaintCreate, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    analysis = predict(request.description)
+    analysis = analyze_complaint_text(request.description, db)
     category = request.category or analysis["category"]
     nearby_reports = active_nearby_reports(db, category, request.latitude, request.longitude)
     nearby_report_count = len(nearby_reports) + 1

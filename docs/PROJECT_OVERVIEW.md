@@ -89,7 +89,7 @@ Students and researchers need a safe environment to explore multilingual text pr
 3. Relevant stop words are removed for the detected language where appropriate.
 4. Term frequencies and local TF-IDF features are calculated.
 5. A transparent keyword baseline scores the complaint against six civic categories.
-6. Lexical rules estimate sentiment, reported duration, references to previous action and unresolved concerns.
+6. Cached local TF-IDF + Logistic Regression models estimate Hindi and Hinglish sentiment; phrase rules extract supported duration and current-concern evidence. English sentiment remains a lexical baseline.
 7. An extractive summariser selects an existing sentence from the complaint; it does not invent facts or translate the text.
 8. The application returns warnings, method details and a recommendation for human review.
 
@@ -117,8 +117,8 @@ Students and researchers need a safe environment to explore multilingual text pr
 - Unicode-aware tokenisation and language-aware stop-word handling.
 - Term-frequency and TF-IDF inspection.
 - Transparent keyword-based category suggestions.
-- Simple local sentiment estimate.
-- Detection of some durations, prior complaint references and unresolved-action statements.
+- Hindi/Hinglish local sentiment models trained from the supplied general-domain splits, with clear evidence-based phrase overrides for common civic statements.
+- Phrase-based extraction of common Hindi, Hinglish and English duration forms, current service concerns, and previous-action references.
 - Extractive summary that preserves original wording.
 - Suggested next step for the likely civic service.
 - Transparent lexical search for potentially similar stored complaints.
@@ -219,8 +219,8 @@ The project preserves supplied source data and documents what each dataset can a
 | Dataset | Current use | Important limitation |
 | --- | --- | --- |
 | Civic complaint categories | Small bilingual category baseline and embedding demo | Only 120 records; provenance is unconfirmed. |
-| Hindi sentiment | Future independent sentiment experiments | General-domain text, not civic complaint ground truth. |
-| Hinglish sentiment | Future supplementary sentiment experiments | Noisy/mixed general-domain text, not civic ground truth. |
+| Hindi sentiment | Local character TF-IDF + Logistic Regression estimate | General-domain text, not civic complaint ground truth. |
+| Hinglish sentiment | Local character/word TF-IDF + Logistic Regression estimate with a deduplicated 80/20 split | Noisy/mixed general-domain text, not civic ground truth; no supplied split. |
 | Hindi NER | Future NER experiments/inference | JSON and CoNLL files are alternate versions, not separate data. |
 | English-Hindi parallel text | Alignment inspection and held-out evaluation | Only development/test pairs are supplied; there is no training split. |
 
@@ -291,6 +291,8 @@ It is especially useful when the goal is to learn from real workflow patterns wh
 ## 14. Important limitations and responsible-use rules
 
 - The category and sentiment results are simple local estimates, not verified facts.
+- The duration and current-concern extractors are phrase rules, not trained models; no labelled dataset for those fields is supplied.
+- Hindi and Hinglish sentiment have general-domain held-out measurements only; neither has civic-complaint ground truth.
 - Urgency is deliberately marked as requiring human review; it is not a validated prediction.
 - The category suggestion uses transparent keywords, not a trained production classifier.
 - Similarity matching is lexical overlap, not semantic duplicate detection.

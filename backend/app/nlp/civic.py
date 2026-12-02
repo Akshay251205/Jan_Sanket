@@ -2,7 +2,11 @@
 import re
 from time import perf_counter
 from backend.app.nlp.preprocessing import analyse
-from backend.app.nlp.sentiment import predict_hindi_sentiment
+from backend.app.nlp.sentiment import (
+    predict_hindi_sentiment,
+    predict_hinglish_sentiment,
+    predict_mixed_sentiment,
+)
 from backend.app.nlp.multilingual import identify
 from backend.app.services.summaries import factual_summary
 
@@ -25,19 +29,178 @@ RECOMMENDATIONS = {
 NEGATIVE = {"not", "no", "nahi", "नहीं", "unavailable", "broken", "bad", "terrible", "problem", "issue", "action", "hua"}
 POSITIVE = {"thanks", "thank", "resolved", "fixed", "good", "helpful", "धन्यवाद"}
 
-def _duration(text: str) -> str | None:
-    for pattern in (r"\b(?:for|since|from)\s+(\d+\s+(?:day|days|week|weeks|month|months|hour|hours))\b", r"\b(?:pichle|pichhle)\s+(\d+\s+(?:din|hafte|mahine|ghante))\b", r"\b(\d+\s+(?:din|hafte|mahine|ghante))\s+se\b", r"\b(\d+\s+दिन|\d+\s+हफ्ते|\d+\s+महीने)\s+से\b"):
+_DURATION_AMOUNT = (
+    r"\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"ek|do|teen|char|chaar|paanch|panch|chhe|che|saat|aath|nau|das|"
+    r"एक|दो|तीन|चार|पांच|पाँच|छह|छः|सात|आठ|नौ|दस|"
+    r"few|several|कई|कईयों"
+)
+_DURATION_PREFIX = (
+    r"(?:(?:over\s+the\s+past|in\s+the\s+last|for|since|from|past|last|"
+    r"pichle|pichhle|pichla|pichhli|beete|पिछले|पिछली|पिछला|बीते|करीब|लगभग)\s+)?"
+)
+_DURATION_UNITS = (
+    ("days", r"days?|din(?:o?n)?|दिन(?:ों|ो)?"),
+    ("weeks", r"weeks?|hafta|hafte|hafton|हफ्ता|हफ्ते|हफ्तों|सप्ताह(?:ों)?|saptah"),
+    ("months", r"months?|mahina|mahine|mahino|महीना|महीने|महीनों"),
+    ("hours", r"hours?|ghanta|ghante|ghanton|घंटा|घंटे|घंटों"),
+    ("years", r"years?|saal|varsh|साल|वर्ष"),
+)
+_DURATION_NUMBERS = {
+    "a": "1", "an": "1", "one": "1", "ek": "1", "एक": "1",
+    "two": "2", "do": "2", "दो": "2",
+    "three": "3", "teen": "3", "तीन": "3",
+    "four": "4", "char": "4", "chaar": "4", "चार": "4",
+    "five": "5", "paanch": "5", "panch": "5", "पांच": "5", "पाँच": "5",
+    "six": "6", "chhe": "6", "che": "6", "छह": "6", "छः": "6",
+    "seven": "7", "saat": "7", "सात": "7",
+    "eight": "8", "aath": "8", "आठ": "8",
+    "nine": "9", "nau": "9", "नौ": "9",
+    "ten": "10", "das": "10", "दस": "10",
+    "few": "several", "several": "several", "कई": "several", "कईयों": "several",
+}
+
+
+def _duration_details(text: str) -> tuple[str | None, str | None]:
+    matches = []
+    for normalized_unit, unit_pattern in _DURATION_UNITS:
+        pattern = (
+            rf"(?<!\w){_DURATION_PREFIX}(?P<amount>{_DURATION_AMOUNT})\s+"
+            rf"(?P<unit>{unit_pattern})(?:\s*(?:से|se))?(?!\w)"
+        )
         match = re.search(pattern, text, flags=re.IGNORECASE)
-        if match: return re.sub(r"\bdin\b", "days", match.group(1), flags=re.I)
-    return None
+        if match:
+            amount = match.group("amount")
+            normalized_amount = _DURATION_NUMBERS.get(amount.casefold())
+            if normalized_amount is None:
+                normalized_amount = str(int(amount))
+            unit = normalized_unit
+            if normalized_amount == "1":
+                unit = unit[:-1]
+            matches.append((match.start(), f"{normalized_amount} {unit}", match.group(0).strip()))
+    if not matches:
+        return None, None
+    _, value, evidence = min(matches, key=lambda match: match[0])
+    return value, evidence
+
 
 def _previous_action(text: str) -> str | None:
     if re.search(r"\b(kai|several|multiple|many|repeat(?:ed|edly)?)\b.{0,30}\b(complain|complaint|report)", text, re.I) or re.search(r"complain\s+kiya", text, re.I): return "Complaints reportedly submitted several times."
     if re.search(r"\bcomplain(?:t)?\b|\breport(?:ed)?\b|शिकायत", text, re.I): return "A previous complaint or report is mentioned."
     return None
 
-def _unresolved(text: str) -> str | None:
-    return "No action is reported by the resident." if re.search(r"\b(no|not|nahi|नहीं)\b.{0,25}\b(action|response|solution|resolve|hua|हुआ)", text, re.I) else None
+_UNAVAILABLE_PATTERNS = (
+    ("Water Supply", (
+        r"(?:पानी|जल)[^.!?।\n]{0,40}(?:नहीं\s+(?:आ|मिल|पहुंच|बह)\s+रहा(?:\s+है)?|उपलब्ध\s+नहीं|बंद\s+है|आपूर्ति\s+बाधित)",
+        r"\b(?:pani|water)\b[^.!?।\n]{0,40}(?:nahi\s+(?:aa|mil|pahunch)\s+raha(?:\s+hai)?|not\s+available|unavailable|supply\s+band\s+hai|band\s+hai)\b",
+    )),
+    ("Electricity", (
+        r"(?:बिजली|विद्युत)[^.!?।\n]{0,40}(?:नहीं\s+(?:आ|मिल)\s+रही(?:\s+है)?|नहीं\s+आती|बंद\s+है|कटौती\s+हो\s+रही|आपूर्ति\s+बाधित)",
+        r"\b(?:bijli|electricity|light)\b[^.!?।\n]{0,40}(?:nahi\s+(?:aa|mil)\s+rahi(?:\s+hai)?|nahi\s+aati|band\s+hai|no\s+supply|not\s+available|unavailable)\b",
+    )),
+    ("Healthcare", (
+        r"(?:दवा|चिकित्सा|अस्पताल|डॉक्टर)[^.!?।\n]{0,40}(?:उपलब्ध\s+नहीं|नहीं\s+मिल|नहीं\s+आते)",
+        r"\b(?:dawa|medicine|healthcare|hospital|doctor)\b[^.!?।\n]{0,40}(?:not\s+available|nahi\s+mil|nahi\s+aate)\b",
+    )),
+    ("Sanitation", (
+        r"(?:कचरा|सफाई|नाली)[^.!?।\n]{0,40}(?:नहीं\s+हुई|नहीं\s+हो\s+रही|नहीं\s+उठा|जमा\s+है)",
+        r"\b(?:kachra|garbage|cleaning|drain)\b[^.!?।\n]{0,40}(?:not\s+done|nahi\s+hui|nahi\s+utha|piled\s+up)\b",
+    )),
+    ("Roads/Transport", (
+        r"(?:सड़क|सड़क|रास्ता)[^.!?।\n]{0,40}(?:ठीक\s+नहीं|मरम्मत\s+नहीं|बंद\s+है|खराब\s+है|गड्ढा)",
+        r"\b(?:sadak|road|transport)\b[^.!?।\n]{0,40}(?:not\s+repaired|not\s+fixed|blocked|kharab|pothole|damaged)\b",
+    )),
+    ("Ration/Aadhaar", (
+        r"(?:राशन|आधार|बायोमेट्रिक)[^.!?।\n]{0,40}(?:नहीं\s+मिल|नहीं\s+बन|काम\s+नहीं\s+कर)",
+        r"\b(?:ration|aadhaar|aadhar|biometric)\b[^.!?।\n]{0,40}\b(?:nahi\s+(?:mil|ban|ho)|not\s+working|not\s+available)\b",
+    )),
+)
+_ACTIVE_CONCERN_PATTERNS = (
+    r"(?:समस्या|दिक्कत|परेशानी|मसला|मुद्दा)(?![^.!?।\n]{0,35}(?:नहीं|नही)\b)[^.!?।\n]{0,35}(?:बनी\s+हुई(?:\s+है)?|जारी(?:\s+है)?|अभी\s+भी\s+है|हो\s+रही\s+है|बढ़\s+रही\s+है|है)",
+    r"(?:समस्या|दिक्कत|परेशानी|मुद्दा)[^.!?।\n]{0,35}(?:हल|ठीक|सुलझ|समाधान)[^.!?।\n]{0,15}(?:नहीं|नही)\s+(?:हुआ|हुई|है|मिला|मिली)",
+    r"\b(?:problem|issue|dikkat|pareshani|masla)\b(?![^.!?।\n]{0,35}\b(?:nahi|nahin|not)\b)[^.!?।\n]{0,35}\b(?:bani hui(?: hai)?|jari(?: hai)?|abhi bhi hai|ho rahi hai|hai|remains|persists|unresolved)\b",
+    r"\b(?:problem|issue|dikkat)\b[^.!?।\n]{0,35}\b(?:nahi\s+(?:hua|hui|suljha|solve)|not\s+(?:solved|fixed|resolved))\b",
+)
+_NO_CURRENT_CONCERN_PATTERNS = (
+    r"(?:समस्या|दिक्कत)\s+नहीं\s+(?:हुई|है|रही|थी)",
+    r"\b(?:problem|issue|dikkat)\s+nahi\s+(?:hui|hai|rahi)\b",
+    r"\bno\s+(?:current\s+)?(?:problem|issue)\b",
+)
+_NO_ACTION_PATTERNS = (
+    r"\b(?:no|not|nahi)\b[^.!?।\n]{0,40}\b(?:action|response|solution|resolve)\b",
+    r"\b(?:action|response|solution)\b[^.!?।\n]{0,40}\b(?:nahi|not|no)\b",
+    r"(?:कोई|अब\s+तक|अभी\s+तक)[^.!?।\n]{0,40}(?:कार्रवाई|जवाब|समाधान)[^.!?।\n]{0,20}(?:नहीं|नही)(?:\s+(?:हुई|हुआ|मिला|मिली|किया|की|गई|गया))?",
+    r"(?:कार्रवाई|जवाब|समाधान)[^.!?।\n]{0,40}(?:नहीं|नही)\s+(?:हुई|हुआ|मिला|मिली|किया|की|गई|गया)",
+    r"(?:नहीं|नही)[^.!?।\n]{0,40}(?:कार्रवाई|जवाब|समाधान)",
+)
+_SERVICE_NAMES = {
+    "Water Supply": "water supply",
+    "Electricity": "electricity",
+    "Healthcare": "healthcare",
+    "Sanitation": "sanitation",
+    "Roads/Transport": "road or transport service",
+    "Ration/Aadhaar": "ration or identity service",
+}
+
+
+def _concern_details(text: str, category: str) -> tuple[str | None, str | None]:
+    for service, patterns in _UNAVAILABLE_PATTERNS:
+        for pattern in patterns:
+            match = re.search(pattern, text, flags=re.IGNORECASE)
+            if match:
+                description = _SERVICE_NAMES.get(service, service.lower())
+                return f"{description.capitalize()} is unavailable.", match.group(0)
+
+    if any(re.search(pattern, text, flags=re.IGNORECASE) for pattern in _NO_CURRENT_CONCERN_PATTERNS):
+        return None, None
+
+    for pattern in _ACTIVE_CONCERN_PATTERNS:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if match:
+            service = _SERVICE_NAMES.get(category, "civic service")
+            return f"The {service} concern remains unresolved.", match.group(0)
+
+    for pattern in _NO_ACTION_PATTERNS:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if match:
+            return "No action or response is reported.", match.group(0)
+    return None, None
+
+
+_POSITIVE_CIVIC_PATTERNS = (
+    r"(?:काफी|बहुत|अच्छा|बेहतर).{0,20}सुधार\s+(?:हुआ|हुई|है|हो\s+रहा\s+है)",
+    r"सुधार\s+(?:हुआ|हुई|है)",
+    r"समस्या\s+नहीं\s+(?:हुई|है|रही|थी)",
+    r"\b(?:problem|issue)\s+nahi\s+(?:hui|hai|rahi)\b",
+    r"\b(?:kaafi|bahut)\s+(?:sudhar|improvement)\s+(?:hua|hui|hai)\b",
+    r"\bservice\s+(?:has\s+)?improved\b",
+    r"\b(?:resolved|fixed|working again)\b",
+)
+_NEGATIVE_CIVIC_PATTERNS = (
+    r"(?:पानी|जल).{0,30}नहीं\s+(?:आ|मिल|पहुंच|बह)\s+रहा",
+    r"(?:बिजली|विद्युत).{0,30}नहीं\s+(?:आ|मिल)\s+रही",
+    r"(?:दवा|चिकित्सा|अस्पताल).{0,30}(?:उपलब्ध\s+नहीं|नहीं\s+मिल)",
+    r"(?:राशन|आधार|बायोमेट्रिक).{0,30}(?:नहीं\s+मिल|नहीं\s+बन|काम\s+नहीं\s+कर)",
+    r"\b(?:pani|water)\b.{0,30}\bnahi\s+(?:aa|mil|pahunch)\s+raha",
+    r"\b(?:bijli|electricity|light)\b.{0,30}\bnahi\s+(?:aa|mil)\s+rahi",
+    r"\b(?:ration|aadhaar|aadhar|biometric)\b.{0,30}\b(?:nahi\s+(?:mil|ban|ho)|not\s+working|not\s+available)\b",
+    r"\b(?:not\s+available|unavailable|not\s+working|no\s+action|not\s+fixed)\b",
+    r"\b(?:nahi|not)\b.{0,25}\b(?:solve|resolve|action|response)\b",
+    r"\b(?:solve|resolve|action|response)\b.{0,25}\b(?:nahi|not)\b",
+    r"(?:कोई|अब\s+तक|अभी\s+तक).{0,35}(?:कार्रवाई|जवाब|समाधान).{0,18}नहीं\s+(?:हुई|हुआ|मिला|मिली)",
+)
+
+
+def _civic_sentiment_override(text: str) -> tuple[str, str] | None:
+    positive = next((match for pattern in _POSITIVE_CIVIC_PATTERNS
+                     if (match := re.search(pattern, text, flags=re.IGNORECASE))), None)
+    negative = next((match for pattern in _NEGATIVE_CIVIC_PATTERNS
+                     if (match := re.search(pattern, text, flags=re.IGNORECASE))), None)
+    if positive and not negative:
+        return "Positive", positive.group(0)
+    if negative and not positive:
+        return "Negative", negative.group(0)
+    return None
 
 def _locations(text: str) -> list[str]:
     found = re.findall(r"\b(?:in|at|near)\s+([A-Z][A-Za-z .'-]{2,40})(?=[,.!?]|\s+(?:for|since|and|but)|$)", text)
@@ -55,10 +218,23 @@ def predict(text: str) -> dict:
     scored = {label: len(observed & keys) for label, keys in CATEGORY_KEYWORDS.items()}
     category, hits = max(scored.items(), key=lambda item: item[1]); category = category if hits else "Needs human review"
     confidence = round(hits / max(1, len(observed)), 2) if hits else None
-    duration, previous_action, unresolved = _duration(text), _previous_action(text), _unresolved(text)
+    duration, duration_evidence = _duration_details(text)
+    previous_action = _previous_action(text)
+    unresolved, concern_evidence = _concern_details(text, category)
     negative_hits, positive_hits = sum(token in NEGATIVE for token in observed), sum(token in POSITIVE for token in observed)
+    sentiment_evidence = None
     if technical["language"].startswith("Hindi"):
         sentiment_result = predict_hindi_sentiment(text)
+        sentiment = sentiment_result["label"]
+        sentiment_explanation = f"{sentiment_result['method']}; confidence {sentiment_result['confidence']:.0%}. {sentiment_result['limitations']}"
+        sentiment_method = sentiment_result["method"]
+    elif technical["language"].startswith("Hinglish"):
+        sentiment_result = predict_hinglish_sentiment(text)
+        sentiment = sentiment_result["label"]
+        sentiment_explanation = f"{sentiment_result['method']}; confidence {sentiment_result['confidence']:.0%}. {sentiment_result['limitations']}"
+        sentiment_method = sentiment_result["method"]
+    elif technical["language"].startswith("Mixed Hindi/English"):
+        sentiment_result = predict_mixed_sentiment(text)
         sentiment = sentiment_result["label"]
         sentiment_explanation = f"{sentiment_result['method']}; confidence {sentiment_result['confidence']:.0%}. {sentiment_result['limitations']}"
         sentiment_method = sentiment_result["method"]
@@ -66,13 +242,32 @@ def predict(text: str) -> dict:
         sentiment = "Negative" if negative_hits > positive_hits else "Positive" if positive_hits > negative_hits else "Neutral"
         sentiment_explanation = "A local lexical estimate based on words in the submitted text; it requires human review."
         sentiment_method = "Transparent lexical baseline (not trained for this language/task)"
+    if technical["language"].startswith(("Hindi", "Hinglish", "Mixed Hindi/English")):
+        override = _civic_sentiment_override(text)
+        if override:
+            sentiment, sentiment_evidence = override
+            sentiment_method = "Explicit Hindi/Hinglish civic phrase rule"
+            sentiment_explanation = (
+                f"Matched the explicit phrase “{sentiment_evidence}”. "
+                "This local rule overrides the general-domain sentiment estimate."
+            )
     issue = f"{category} concern" if category != "Needs human review" else "Civic service concern"
-    finding = f"{issue} reported" + (f" for {duration}" if duration else "") + "."
-    if previous_action and unresolved: finding += " The resident states that repeated complaints have not resulted in action."
-    elif unresolved: finding += " The resident reports that no action has occurred."
-    elif previous_action: finding += " A previous complaint is mentioned."
+    if unresolved:
+        finding = f"{issue} reported" + (f" for {duration}" if duration else "") + "."
+        if previous_action:
+            finding += " A previous report is mentioned; the concern remains unresolved."
+        else:
+            finding += " The resident reports that the concern remains unresolved."
+    elif sentiment == "Positive" and sentiment_evidence:
+        service = _SERVICE_NAMES.get(category, "Civic service").capitalize()
+        if re.search(r"सुधार|बेहतर|improv|sudhar", sentiment_evidence, flags=re.IGNORECASE):
+            finding = f"{service} appears improved; no unresolved concern was identified."
+        else:
+            finding = f"No current unresolved {service} concern was identified."
+    else:
+        finding = f"{issue} mentioned; no unresolved concern was identified."
     summary_result = factual_summary(text)
     technical.update({"model": "Transparent keyword baseline (not a trained civic classifier)", "model_version": "rules-1.1", "category_scores": scored, "processing_time_ms": round((perf_counter() - started) * 1000, 2)})
     warnings = ["Model-generated suggestions are not verified facts.", "This local baseline has not been validated for operational decisions."]
     if summary_result.get("warning"): warnings.append(summary_result["warning"])
-    return {"original_text": text, "detected_language": technical["language"], "category": category, "category_confidence": confidence, "sentiment": sentiment, "sentiment_explanation": sentiment_explanation, "sentiment_method": sentiment_method, "main_finding": finding, "summary": summary_result["summary"], "summary_method": summary_result["method"], "summary_evidence": summary_result["evidence"], "extracted_information": {"issue": issue, "affected_service": category if category != "Needs human review" else "Not mentioned", "reported_duration": duration or "Not mentioned", "previous_action": previous_action or "Not mentioned", "unresolved_concern": unresolved or "Not mentioned", "named_locations_or_organisations": _locations(text) or ["Not mentioned"]}, "reported_duration": duration, "previous_action": previous_action, "current_unresolved_concern": unresolved, "recommended_next_step": RECOMMENDATIONS.get(category, "Review the report, verify the details with the resident, and route it to the appropriate service team."), "urgency": "Needs human review", "similar_complaints": [], "model_metadata": {"name": "Transparent keyword baseline", "version": "rules-1.3", "confidence_supported": True}, "warnings": warnings, "technical_details": technical}
+    return {"original_text": text, "detected_language": technical["language"], "category": category, "category_confidence": confidence, "sentiment": sentiment, "sentiment_evidence": sentiment_evidence, "sentiment_explanation": sentiment_explanation, "sentiment_method": sentiment_method, "main_finding": finding, "summary": summary_result["summary"], "summary_method": summary_result["method"], "summary_evidence": summary_result["evidence"], "extracted_information": {"issue": issue, "affected_service": category if category != "Needs human review" else "Not mentioned", "reported_duration": duration or "Not mentioned", "previous_action": previous_action or "Not mentioned", "unresolved_concern": unresolved or "Not mentioned", "named_locations_or_organisations": _locations(text) or ["Not mentioned"]}, "reported_duration": duration, "reported_duration_evidence": duration_evidence, "previous_action": previous_action, "current_unresolved_concern": unresolved, "current_concern_evidence": concern_evidence, "recommended_next_step": RECOMMENDATIONS.get(category, "Review the report, verify the details with the resident, and route it to the appropriate service team."), "urgency": "Needs human review", "similar_complaints": [], "model_metadata": {"name": "Local civic rules + Hindi/Hinglish sentiment models", "version": "local-nlp-2", "confidence_supported": False}, "warnings": warnings, "technical_details": technical}

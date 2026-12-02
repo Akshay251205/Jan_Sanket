@@ -13,7 +13,12 @@ def script_of(text: str) -> str:
     if latin: return "Latin"
     return "Unknown"
 
-ROMAN_HINDI = {"hai", "nahi", "mein", "mera", "hamare", "pani", "baar", "din", "se", "kiya", "raha", "hua", "area", "pichle"}
+ROMAN_HINDI = {
+    "hai", "nahi", "mein", "mera", "hamare", "pani", "baar", "din", "se",
+    "kiya", "raha", "rahi", "hua", "hui", "area", "pichle", "pichhle",
+    "bijli", "koi", "dikkat", "sudhar", "hafta", "hafte", "hafton",
+    "mahina", "mahine", "ghante", "saptah", "aata", "aati",
+}
 
 def language_of(text: str) -> tuple[str, str]:
     script = script_of(text)

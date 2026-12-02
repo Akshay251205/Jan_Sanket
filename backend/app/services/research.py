@@ -14,12 +14,12 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from backend.app.core.config import ROOT_DIR
 from backend.app.nlp.preprocessing import tokenize
-from backend.app.nlp.sentiment import evaluate_hindi_sentiment
+from backend.app.nlp.sentiment import evaluate_hindi_sentiment, evaluate_hinglish_sentiment
 
 DATASETS = [
     {"name":"Civic complaint categories","path":"datasets/processed/civic_complaints/civic_complaints_labeled.csv","task":"category classification","language":"English/Hindi","records":120,"splits":"no supplied split; derive only in experiment","limitations":"Small; provenance unconfirmed."},
-    {"name":"Hindi sentiment","path":"datasets/processed/sentiment/hindi_sentiment_train.csv","task":"sentiment","language":"Hindi","records":4182,"splits":"train/validation/test fixed (4,182 / 523 / 523)","limitations":"General-domain, not civic. A small local classifier is available only for Hindi."},
-    {"name":"Hinglish sentiment","path":"datasets/processed/sentiment/hinglish_sentiment.csv","task":"sentiment","language":"Hinglish/mixed","records":2766,"splits":"single supplied file","limitations":"Noisy general-domain data."},
+    {"name":"Hindi sentiment","path":"datasets/processed/sentiment/hindi_sentiment_train.csv","task":"sentiment","language":"Hindi","records":4182,"splits":"train/validation/test fixed (4,182 / 523 / 523)","limitations":"General-domain, not civic. Sentiment model is advisory."},
+    {"name":"Hinglish sentiment","path":"datasets/processed/sentiment/hinglish_sentiment.csv","task":"sentiment","language":"Hinglish/mixed","records":2766,"splits":"Deduplicated, stratified 80/20 validation split (random_state=42)","limitations":"Noisy general-domain data; not civic validation."},
     {"name":"Hindi NER","path":"datasets/raw/ner/hiner_train.json","task":"named entity recognition","language":"Hindi","records":75827,"splits":"train/validation/test fixed","limitations":"CPU fine-tuning optional; JSON/CoNLL are alternatives."},
     {"name":"English–Hindi parallel text","path":"datasets/raw/translation/parallel_dev.en","task":"translation inspection","language":"English/Hindi","records":520,"splits":"dev and held-out test only","limitations":"No supplied training split."},
 ]
@@ -95,11 +95,16 @@ def evaluate_civic_baseline() -> dict:
 def multilingual_quality_dashboard() -> dict:
     """Report only measurements that exist; null is never a zero score."""
     hindi = evaluate_hindi_sentiment()
+    hinglish = evaluate_hinglish_sentiment()
     civic_path = ROOT_DIR / "experiments/results/civic_tfidf_logreg.json"
     civic = json.loads(civic_path.read_text(encoding="utf-8")) if civic_path.exists() else None
     unavailable = {"status":"unavailable", "reason":"No separate licensed evaluation set and completed measurement are available."}
     return {"language_identification": unavailable,
-            "sentiment": {"Hindi": {"macro_f1":hindi["macro_f1"], "accuracy":hindi["accuracy"], "scope":"general-domain held-out Hindi"}, "other_languages":unavailable},
+            "sentiment": {
+                "Hindi": {"macro_f1":hindi["macro_f1"], "accuracy":hindi["accuracy"], "scope":"general-domain supplied held-out Hindi"},
+                "Hinglish": {"macro_f1":hinglish["macro_f1"], "accuracy":hinglish["accuracy"], "scope":"general-domain deduplicated Hinglish validation"},
+                "English":unavailable,
+            },
             "intent": unavailable,
             "complaint_category": {"English/Hindi": {"macro_f1":civic.get("macro_f1") if civic else None, "scope":"small 120-row civic baseline"}, "other_languages":unavailable},
             "sarcasm": unavailable, "translation_quality": unavailable, "summary_rouge": unavailable,

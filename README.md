@@ -15,7 +15,8 @@ extractive summarisation and a reproducible civic TF-IDF baseline evaluator.
 ## Run locally
 
 Create an isolated Python environment, install `requirements.txt`, copy
-`.env.example` to `.env` and set a strong `SECRET_KEY`, then run the API:
+`.env.example` to `.env`, set a strong `SECRET_KEY` and `ADMIN_ACCESS_KEY`,
+and add your `OPENAI_API_KEY` for hosted multilingual analysis. Then run the API:
 
 ```powershell
 uvicorn backend.app.main:app --reload
@@ -41,6 +42,21 @@ created. For an intentional local demo administrator, set
 `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD`, then run
 `python scripts/create_demo_admin.py`.
 
+The complaint analysis uses OpenAI hosted inference for multilingual sentiment,
+reported duration, current concern, and evidence quotes when configured.
+`OPENAI_MODEL` defaults to `gpt-6-luna`. This calls a pretrained model; it does
+not fine-tune or train OpenAI weights. Without a configured key or if the API
+fails, the response explicitly identifies its local fallback: Hindi and
+Hinglish TF-IDF + Logistic Regression sentiment models, plus local phrase rules
+for duration and current concern. English sentiment remains a lexical baseline.
+The Hindi model uses its supplied training split. The Hinglish model uses a
+deduplicated, stratified 80/20 validation split (seed 42) of the supplied
+general-domain corpus; neither model is validated on civic-complaint ground
+truth.
+Hosted analysis sends complaint text to OpenAI; `store=false` is requested,
+but abuse-monitoring retention may still apply. Avoid submitting sensitive
+personal information.
+
 Access tokens expire after 8 hours by default (`ACCESS_TOKEN_MINUTES` can
 configure the lifetime). If the API rejects a token, the app clears the stale
 session and returns to sign-in with a session-expired notice.
@@ -54,6 +70,8 @@ download.
 
 - `datasets/raw/source_originals/` is immutable.
 - Hindi sentiment and NER retain their supplied splits.
+- Hinglish sentiment reserves a deterministic holdout after exact-text
+  deduplication; its source file is not modified.
 - NER JSON and CoNLL are alternatives, not additional data.
 - Translation data has development and test pairs only; neither is silently
   treated as a training set.

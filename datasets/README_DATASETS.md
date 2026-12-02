@@ -19,7 +19,7 @@ This package was organised from the uploaded `Akshay_2.zip`.
 2. Use the canonical copies under `processed/` and the explicitly mapped files under `raw/`.
 3. Do not assume that the civic metadata is non-synthetic: the supplied metadata does not establish provenance. Keep `is_synthetic` unknown/blank unless the user confirms its origin.
 4. The Hindi sentiment files are general-domain sentiment data, not civic complaints.
-5. The Hinglish sentiment file is supplementary, mixed/general-domain data. Inspect text and label mapping before training.
+5. The Hinglish sentiment file is mixed/general-domain data, not civic ground truth. The local model removes exact normalized-text duplicates and creates a deterministic stratified 80/20 split (seed 42) without modifying this file.
 6. NER JSON and CoNLL files are alternate formats of the same splits; do not concatenate them as separate examples.
 7. Translation files have `dev` and `test` pairs only. There is no supplied training split. Never train on `parallel_test.*`. Do not silently rename `dev` as `train`.
 8. Do not mix datasets from different tasks into a single classifier without a clearly defined label schema.
@@ -28,4 +28,4 @@ This package was organised from the uploaded `Akshay_2.zip`.
 
 ## Current coverage
 
-This upload supports civic category classification (small set), Hindi sentiment, supplementary Hinglish sentiment, Hindi NER, and English-Hindi parallel-text inspection. It does not contain a dedicated labelled civic urgency dataset, civic summarisation references, or an English/Hinglish civic sentiment gold-standard dataset. These need to be collected, carefully labelled, or explicitly marked as synthetic/weakly labelled.
+This upload supports a small civic category baseline, general-domain Hindi and Hinglish sentiment experiments, Hindi NER inventory, and English-Hindi parallel-text inspection. It does not contain labelled civic duration/current-concern examples, a civic urgency dataset, civic summarisation references, or civic sentiment ground truth. These need to be collected and carefully labelled before those tasks can be trained or independently validated.

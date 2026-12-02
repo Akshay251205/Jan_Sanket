@@ -1,7 +1,11 @@
 from backend.app.nlp.preprocessing import analyse, language_of
 from backend.app.nlp.civic import predict
 from backend.app.services.research import attention_demo, word2vec_demo
-from backend.app.nlp.sentiment import evaluate_hindi_sentiment, predict_hindi_sentiment
+from backend.app.nlp.sentiment import (
+    evaluate_hindi_sentiment,
+    evaluate_hinglish_sentiment,
+    predict_hindi_sentiment,
+)
 from backend.app.nlp.multilingual import identify, model_status
 from backend.app.services.summaries import factual_summary
 from backend.app.services.translation import translate
@@ -50,6 +54,57 @@ def test_hindi_sentiment_model_uses_only_the_supplied_training_split():
     assert 0 <= result["confidence"] <= 1
     assert evaluation["evaluation_data"].endswith("523 supplied held-out rows)")
     assert 0 <= evaluation["accuracy"] <= 1
+    assert evaluation["macro_f1"] >= 0.69
+
+def test_hinglish_sentiment_uses_a_deduplicated_reserved_validation_split():
+    evaluation = evaluate_hinglish_sentiment()
+    assert "deduplicated training rows" in evaluation["training_data"]
+    assert evaluation["evaluation_data"].endswith("543 reserved validation rows)")
+    assert evaluation["accuracy"] >= 0.72
+    assert evaluation["macro_f1"] >= 0.70
+
+def test_hindi_duration_and_current_concern_extract_with_verbatim_evidence():
+    result = predict("पिछले 5 दिनों से हमारे इलाके में पानी नहीं आ रहा है।")
+    assert result["detected_language"].startswith("Hindi")
+    assert result["reported_duration"] == "5 days"
+    assert result["reported_duration_evidence"] == "पिछले 5 दिनों से"
+    assert result["current_unresolved_concern"] == "Water supply is unavailable."
+    assert result["current_concern_evidence"] == "पानी नहीं आ रहा है"
+    assert result["sentiment"] == "Negative"
+
+def test_hinglish_word_number_duration_and_current_concern_extract():
+    result = predict("Hamare area mein pichle ek hafte se pani nahi aa raha hai, abhi tak solve nahi hua.")
+    assert result["detected_language"].startswith("Hinglish")
+    assert result["reported_duration"] == "1 week"
+    assert result["reported_duration_evidence"] == "pichle ek hafte se"
+    assert result["current_unresolved_concern"] == "Water supply is unavailable."
+    assert result["sentiment"] == "Negative"
+    model_routed = predict("Hamare area mein pani ki supply sahi hai.")
+    assert "Hinglish character+word" in model_routed["sentiment_method"]
+
+def test_improved_service_is_not_reported_as_an_unresolved_concern():
+    text = "पिछले एक सप्ताह से हमारे क्षेत्र में बिजली की समस्या नहीं हुई है। बिजली विभाग की सेवा में काफी सुधार हुआ है।"
+    result = predict(text)
+    assert result["sentiment"] == "Positive"
+    assert result["reported_duration"] == "1 week"
+    assert result["current_unresolved_concern"] is None
+    assert result["sentiment_evidence"] in text
+    assert "no unresolved concern" in result["main_finding"]
+
+def test_hindi_active_concern_has_a_verbatim_evidence_span():
+    result = predict("हमारे मोहल्ले में सड़क की समस्या अभी भी बनी हुई है।")
+    assert result["current_unresolved_concern"] == "The road or transport service concern remains unresolved."
+    assert result["current_concern_evidence"] == "समस्या अभी भी बनी हुई है"
+
+def test_hinglish_service_concern_and_evidence_are_extracted():
+    result = predict("Hamare area mein pani ki supply band hai.")
+    assert result["current_unresolved_concern"] == "Water supply is unavailable."
+    assert result["current_concern_evidence"] == "pani ki supply band hai"
+
+def test_hindi_no_action_concern_returns_its_exact_evidence():
+    result = predict("कई बार शिकायत की लेकिन अब तक कोई कार्रवाई नहीं हुई।")
+    assert result["current_unresolved_concern"] == "No action or response is reported."
+    assert result["current_concern_evidence"] == "अब तक कोई कार्रवाई नहीं हुई"
 
 def test_multilingual_adapters_are_honest_when_artifacts_are_not_installed():
     identity = identify("தமிழில் தண்ணீர் வசதி இல்லை")

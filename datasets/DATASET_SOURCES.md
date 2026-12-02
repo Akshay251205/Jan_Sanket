@@ -29,6 +29,7 @@
 - Canonical copy removes the exported index as a modelling feature but retains it as `source_row_id`.
 - Observed sentiment counts: neutral 1,234; positive 987; negative 545. Numeric labels observed: 1, 2, 0 respectively.
 - Text includes Romanised Hindi and mixed/general-domain content. Validate language and label semantics; do not assume all rows are civic or fluent code-mixed Hinglish.
+- The local experiment case-folds text and collapses whitespace to remove 51 repeated text groups, then creates a stratified 80/20 validation split with `random_state=42` (2,172 training and 543 validation rows). The supplied file remains unchanged.
 - Publisher/licence not stated in the archive.
 
 ## Hindi NER

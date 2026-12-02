@@ -15,7 +15,7 @@ canonical files. The reported counts agree with the files inspected.
 | Hindi sentiment train | 4,182 | `sentiment`, `text`, `split`, `data_source`; negative/neutral/positive | 0 | 4 | Training only |
 | Hindi sentiment validation | 523 | Same schema | 0 | 0 | Validation only |
 | Hindi sentiment test | 523 | Same schema | 0 | 0 | Held-out evaluation only |
-| Hinglish sentiment | 2,766 | `source_row_id`, `text`, `sentiment`, `label`, `data_source` | 0 | 0 exact full rows (46 repeated text values) | Supplementary Hinglish sentiment |
+| Hinglish sentiment | 2,766 | `source_row_id`, `text`, `sentiment`, `label`, `data_source` | 0 | 0 exact full rows (46 repeated text values) | General-domain sentiment training with a derived holdout |
 | Hindi NER train | 75,827 | JSON `id`, `tokens`, `ner_tags` | No token/tag length mismatches | n/a | NER training |
 | Hindi NER validation | 10,851 | Same representation | No token/tag length mismatches | n/a | NER validation |
 | Hindi NER test | 21,657 | Same representation | No token/tag length mismatches | n/a | Held-out NER evaluation |
@@ -56,9 +56,12 @@ derived split boundary.
 
 The supplied mapping is consistent: `0 → negative` (545), `1 → neutral`
 (1,234), and `2 → positive` (987). Text is predominantly Roman-script,
-mixed/general-domain content; it is not evidence of civic sentiment. Text has
-2,720 distinct values, so 46 values repeat even though all full rows remain
-unique because of the source-row identifier.
+mixed/general-domain content; it is not evidence of civic sentiment. The
+exact-text inventory has 2,720 distinct values and 46 repeated text values;
+case-folding and whitespace normalization leaves 2,715 unique values and
+removes 51 duplicate rows for the local experiment. A stratified validation
+split reserves 543 rows and trains on the remaining 2,172; source files are
+unchanged.
 
 ### Hindi NER
 
@@ -89,7 +92,7 @@ counted independently. No automatic conversion of the immutable
 | --- | --- | --- |
 | Civic category classification | Available, small | Baseline with explicit small-data caveat |
 | Hindi sentiment | Available with fixed splits | Independent experiment |
-| Hinglish sentiment | Available, noisy/mixed | Independent supplementary experiment |
+| Hinglish sentiment | Available, noisy/mixed | Deterministic deduplicated 80/20 general-domain validation; not independent civic test data |
 | Hindi NER | Available with fixed splits | CPU-friendly subset/experiment and inference |
 | English–Hindi translation | Dev/test only | Alignment/evaluation; not model training |
 | Civic urgency | Not available | Separate labelled synthetic/manual data only |
